@@ -239,7 +239,7 @@ function school_salary_sync(array $done, string $how): void {
         foreach ($st as &$x) if ($x['id'] === $done['staffId']) {
             $mine = ($x['paid'][$done['month']]['entry'] ?? '') === $done['id'];
             if ($how === 'delete') { if ($mine) unset($x['paid'][$done['month']]); }
-            elseif ($how === 'update') { if ($mine) $x['paid'][$done['month']]['amount'] = $done['amount']; }
+            elseif ($how === 'update') { if ($mine) $x['paid'][$done['month']] = array_merge($x['paid'][$done['month']], ['amount' => $done['amount'], 'date' => $done['date']]); }
             elseif (empty($x['paid'][$done['month']])) $x['paid'][$done['month']] = ['amount' => $done['amount'], 'date' => $done['date'], 'entry' => $done['id'], 'by' => $done['by']];
         }
     });
@@ -749,20 +749,37 @@ case 'ledger_update': {
     $mobRaw = str_in($IN, 'mobile', 20);
     $patch['mobile'] = norm_mobile($mobRaw);
     if ($mobRaw !== '' && $patch['mobile'] === '') fail('মোবাইল নম্বর ঠিক নেই।');
-    $done = hmutate("ledger-$year", function (&$l) use ($id, $patch, $u) {
-        foreach ($l as &$r) if ($r['id'] === $id) {
+    /* হিসাবের তারিখ can be corrected (money taken one day, entered the next): the entry moves to that day,
+       gets the next ক্রমিক there, and goes to the other year's file if the year changes */
+    $newDate = str_in($IN, 'date', 10);
+    if ($newDate !== '' && !valid_date($newDate)) fail('তারিখ ঠিক নেই।');
+    if ($newDate !== '' && $newDate > date('Y-m-d')) fail('ভবিষ্যতের তারিখ দেওয়া যাবে না।');
+    $moved = null;
+    $done = hmutate("ledger-$year", function (&$l) use ($id, $patch, $u, $newDate, &$moved) {
+        foreach ($l as $k => &$r) if ($r['id'] === $id) {
             $old = $r; unset($old['history']);
             $r['history'][] = $old + ['changedAt' => date('Y-m-d H:i:s'), 'changedBy' => $u['id']];
             $r = array_merge($r, $patch);
+            if ($newDate !== '' && $newDate !== $r['date']) {
+                $r['date'] = $newDate;
+                if (substr($newDate, 0, 4) === substr($old['date'], 0, 4)) {
+                    $max = 0; foreach ($l as $o) if ($o['id'] !== $id && $o['date'] === $newDate && $o['kind'] === $r['kind']) $max = max($max, (int)$o['serial']);
+                    $r['serial'] = $max + 1;
+                } else { $moved = $r; unset($r); unset($l[$k]); $l = array_values($l); return $moved + ['personId' => '', 'month' => '']; }
+            }
             return $r + ['personId' => '', 'month' => ''];
         }
         return false;
     });
     if (!$done) fail('এন্ট্রি পাওয়া যায়নি।', 404);
+    if ($moved) hmutate('ledger-' . substr($moved['date'], 0, 4), function (&$l) use ($moved) {
+        $max = 0; foreach ($l as $o) if ($o['date'] === $moved['date'] && $o['kind'] === $moved['kind']) $max = max($max, (int)$o['serial']);
+        $moved['serial'] = $max + 1; $l[] = $moved;
+    });
     if (is_array($done) && !empty($done['lifeOf']))
-        hmutate('people', function (&$p) use ($done) { foreach ($p as &$x) if ($x['id'] === $done['lifeOf'] && ($x['feePaid']['entry'] ?? '') === $done['id']) $x['feePaid']['amount'] = $done['amount']; });
+        hmutate('people', function (&$p) use ($done) { foreach ($p as &$x) if ($x['id'] === $done['lifeOf'] && ($x['feePaid']['entry'] ?? '') === $done['id']) $x['feePaid'] = array_merge($x['feePaid'], ['amount' => $done['amount'], 'date' => $done['date']]); });
     if (is_array($done) && $done['personId'] !== '' && $done['month'] !== '')
-        hmutate('people', function (&$p) use ($done) { foreach ($p as &$x) if ($x['id'] === $done['personId'] && ($x['paid'][$done['month']]['entry'] ?? '') === $done['id']) $x['paid'][$done['month']]['amount'] = $done['amount']; });
+        hmutate('people', function (&$p) use ($done) { foreach ($p as &$x) if ($x['id'] === $done['personId'] && ($x['paid'][$done['month']]['entry'] ?? '') === $done['id']) $x['paid'][$done['month']] = array_merge($x['paid'][$done['month']], ['amount' => $done['amount'], 'date' => $done['date']]); });
     if (is_array($done)) { school_salary_sync($done, 'update'); booking_pay_sync($done, 'update'); }
     audit($u, 'এন্ট্রি সম্পাদনা', ['id' => $id]);
     out(['ok' => true]);

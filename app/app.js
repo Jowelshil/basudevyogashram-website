@@ -358,7 +358,8 @@ function editEntry(id) {
   const r = D.ledger.find(x => x.id === id); if (!r) return;
   const catList = cats(r.kind).includes(r.category) ? cats(r.kind) : [r.category, ...cats(r.kind)];
   openSheet("এন্ট্রি সম্পাদনা", `<form class="form" id="eForm">
-    <p class="note">${fmtDate(r.date)} · ক্রমিক ${bnd(r.serial)} · ${KLABEL[r.kind]}</p>
+    <p class="note">${fmtDate(r.date)} · ক্রমিক ${bnd(r.serial)} · ${KLABEL[r.kind]}${r.booking ? " · অনুষ্ঠান বুকিংয়ের জমা" : ""}</p>
+    <label>হিসাবের তারিখ (যেদিন টাকা নেওয়া বা খরচ হয়েছে)<input type="date" id="eDate" value="${r.date}" max="${D.today}" required></label>
     <div class="row2"><label>টাকা<input id="eAmt" inputmode="decimal" value="${esc(r.amount)}" required></label><label>খাত<select id="eCat">${catList.map(c => `<option${c === r.category ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label></div>
     ${r.kind === "construction" ? `<label>প্রকল্প<input id="eProj" value="${esc(r.project)}"></label>` : ""}
     <label>নাম<input id="eName" value="${esc(r.name)}"></label>
@@ -368,9 +369,12 @@ function editEntry(id) {
     <button class="btn wide">হালনাগাদ করুন</button><p class="note">আগের তথ্য সম্পাদনার রেকর্ডে থেকে যাবে।</p></form>`, b => {
     b.querySelector("#eForm").onsubmit = ev => { ev.preventDefault(); guard(ev.submitter, async () => {
       const v = id => (b.querySelector("#" + id) || {}).value ?? "";
-      await api("ledger_update", {id, year: r.date.slice(0, 4), amount: toEn(v("eAmt")), category: v("eCat"), project: v("eProj") || r.project, name: v("eName"),
+      const nd = v("eDate") || r.date;
+      await api("ledger_update", {id, year: r.date.slice(0, 4), date: nd, amount: toEn(v("eAmt")), category: v("eCat"), project: v("eProj") || r.project, name: v("eName"),
         mobile: r.kind === "income" ? v("eMob") : "", address: r.kind === "income" ? v("eAddr") : "", ref: v("eRef"), mode: v("eMode"), note: v("eNote")});
-      closeSheet(); toast("হালনাগাদ হয়েছে।"); await reload(); render(); }); };
+      if (nd.slice(0, 4) !== r.date.slice(0, 4)) extraYears.add(nd.slice(0, 4));
+      if (r.booking) BK = null; // the booking's payment list follows the entry
+      closeSheet(); toast(nd !== r.date ? `হালনাগাদ হয়েছে। এন্ট্রিটা এখন ${fmtDate(nd)} তারিখের হিসাবে।` : "হালনাগাদ হয়েছে।"); await reload(); render(); }); };
   });
 }
 function deleteEntry(id) {
@@ -455,6 +459,7 @@ document.querySelectorAll("#bkFilter button").forEach(x => x.onclick = () => { b
 function payFields(due, isNew) {
   return `<div class="row2"><label>${isNew ? "আজ জমা (৳)" : "এখন জমা (৳)"}<input id="pyNow" inputmode="decimal" placeholder="${isNew ? "অগ্রিম না দিলে খালি" : ""}"></label>
       <label>মাধ্যম<select id="pyMode">${modeOptions("নগদ")}</select></label></div>
+    <label>জমার তারিখ (যেদিন টাকা হাতে এসেছে)<input type="date" id="pyDate" value="${D.today}" max="${D.today}"></label>
     <label class="chk"><input type="checkbox" id="pySettle"> পুরো প্রণামী পরিশোধিত</label>
     <p class="note" id="pyNote">${due > 0 ? "বাকি " + tk(due) + "।" : ""} জমার টাকা আয়ের হিসাবে "পূজা-যজ্ঞ-উৎসব অনুদান" খাতে নিজে থেকেই উঠবে, আলাদা করে লিখতে হবে না।</p>`;
 }
@@ -468,7 +473,6 @@ function payBooking(id) {
   openSheet("টাকা জমা", `<form class="form" id="pyForm"><p><b>${esc(x.name)}</b> · ${fmtDate(x.eventDate)} · ${esc(x.occasion || "অনুষ্ঠান")}<br>
     মোট প্রণামী ${tk(ps.total)} · জমা হয়েছে ${tk(ps.paid)} · <b class="bkc ${ps.cls}">বাকি ${tk(ps.due)}</b></p>
     ${payHistory(x)}${payFields(ps.due, false)}
-    <label>জমার তারিখ<input type="date" id="pyDate" value="${D.today}"></label>
     <button class="btn wide">সংরক্ষণ করুন</button></form>`, b => {
     b.querySelector("#pyNow").value = ps.due > 0 ? ps.due : "";
     wirePay(b, () => ps.due);
@@ -478,7 +482,18 @@ function payBooking(id) {
       toast(s2.cls === "ok" ? "জমা হয়েছে। প্রণামী পুরো পরিশোধিত।" : `জমা হয়েছে। বাকি ${tk(s2.due)}।`); renderBooking(); reload().catch(() => {}); }); };
   });
 }
-const payHistory = x => (x.payments || []).length ? `<div class="note">এ পর্যন্ত জমা: ${(x.payments || []).map(p => `${fmtDate(p.date)} ${tk(p.amount)}${p.mode ? " (" + esc(p.mode) + ")" : ""}`).join(", ")}</div>` : "";
+/* payments so far; the admin can tap one to correct its date or amount (it is an ordinary income entry) */
+const payHistory = x => (x.payments || []).length ? `<div class="note">এ পর্যন্ত জমা:${(x.payments || []).map(p => isAdmin()
+    ? ` <button type="button" class="paylink" data-entry="${p.entry}" data-y="${String(p.date).slice(0, 4)}">${fmtDate(p.date)} ${tk(p.amount)}${p.mode ? " (" + esc(p.mode) + ")" : ""} ✎</button>`
+    : ` ${fmtDate(p.date)} ${tk(p.amount)}${p.mode ? " (" + esc(p.mode) + ")" : ""}`).join(",")}
+  ${isAdmin() ? `<br><small>তারিখ বা টাকা ভুল হলে জমার ওপর চাপ দিয়ে ঠিক করুন।</small>` : ""}</div>` : "";
+document.addEventListener("click", e => {
+  const t = e.target.closest(".paylink"); if (!t) return;
+  e.preventDefault();
+  const id = t.dataset.entry, y = t.dataset.y;
+  const open = () => { if (D.ledger.some(r => r.id === id)) editEntry(id); else toast("এন্ট্রিটা পাওয়া যায়নি।"); };
+  if (needYears([y], open)) open();
+});
 function bookingForm(id) {
   const x = id ? BK.find(b => b.id === id) : null; if (id && !x) return;
   const v = k => esc(x ? x[k] ?? "" : "");
@@ -516,7 +531,7 @@ function bookingForm(id) {
     b.querySelector("#bkForm").onsubmit = ev => { ev.preventDefault(); guard(ev.submitter, async () => {
       const j = await api("booking_save", {id: id || "", bookingDate: g("bkB"), eventDate: g("bkE"), name: g("bkN"), address: g("bkA"), mobile: toEn(g("bkM")), mobile2: toEn(g("bkM2")), mobile3: toEn(g("bkM3")),
         kusti: g("bkK"), gotra: g("bkG"), occasion: g("bkO"), amount: toEn(g("bkP")), people: toEn(g("bkL")), items: g("bkI"),
-        pay: hasPay ? toEn(g("pyNow")) : "", mode: hasPay ? g("pyMode") : "", settled: hasPay ? b.querySelector("#pySettle").checked : !!(x && x.settled)});
+        pay: hasPay ? toEn(g("pyNow")) : "", mode: hasPay ? g("pyMode") : "", payDate: hasPay ? g("pyDate") : "", settled: hasPay ? b.querySelector("#pySettle").checked : !!(x && x.settled)});
       BK = j.bookings; bkYear = yearOf(j.booking.eventDate); closeSheet(); const s2 = bkState(j.booking);
       toast((x ? "হালনাগাদ হয়েছে। " : `বুকিং হয়েছে, ক্রমিক ${bnd((bkRows(yearOf(j.booking.eventDate)).find(o => o.id === j.booking.id) || {}).seq)}। `) + (s2.cls === "ok" ? "প্রণামী পরিশোধিত।" : s2.due ? `বাকি ${tk(s2.due)}।` : ""));
       renderBooking(); if (hasPay && toEn(g("pyNow"))) reload().catch(() => {}); }); };

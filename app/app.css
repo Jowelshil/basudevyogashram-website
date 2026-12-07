@@ -245,3 +245,4 @@ body.printing #printArea{display:block;position:fixed;inset:0;z-index:500;overfl
 #v-booking .item{border-left:5px solid transparent;padding-left:8px}
 #v-booking .item.bk-ok{border-left-color:#2e9d52}#v-booking .item.bk-part{border-left-color:#e0a000}#v-booking .item.bk-due{border-left-color:#c8423a}#v-booking .item.bk-none{border-left-color:#bbb}
 .bkrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.paylink{border:0;background:var(--inc-soft,#e3f4e6);color:var(--inc,#1d6b3a);border-radius:6px;padding:2px 6px;margin:2px 0;font:inherit;cursor:pointer}
