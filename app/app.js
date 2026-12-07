@@ -399,6 +399,7 @@ function bkState(b) {
   return {cls: "part", paid, due, total, label: "জমা " + tk(paid) + " · বাকি " + tk(due)};
 }
 const yearOf = d => +String(d || "").slice(0, 4);
+const bkMobs = b => [b.mobile, b.mobile2, b.mobile3].filter(Boolean).join(", ");
 function bkDefaultYear() {
   const t = D.today, y = yearOf(t);
   return +t.slice(5, 7) >= 11 ? y + 1 : y;   // from November the coming year's book is the one in use
@@ -416,7 +417,7 @@ function renderBooking() {
   $("bkTitle").textContent = `অনুষ্ঠান বহিঃ ${bnd(bkYear)} সাল`;
   const q = $("bkSearch").value.trim().toLowerCase();
   document.querySelectorAll("#bkFilter button").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === bkFilter));
-  const all = bkRows(bkYear).filter(b => !q || [b.name, b.mobile, b.address, b.gotra, b.kusti, b.occasion, b.items].join(" ").toLowerCase().includes(q));
+  const all = bkRows(bkYear).filter(b => !q || [b.name, bkMobs(b), b.address, b.gotra, b.kusti, b.occasion, b.items].join(" ").toLowerCase().includes(q));
   const list = all.filter(b => { const c = bkState(b).cls; return !bkFilter || (bkFilter === "ok" ? c === "ok" : c === "due" || c === "part"); });
   const st = all.map(bkState), tot = st.reduce((s, x) => s + x.total, 0), paid = st.reduce((s, x) => s + x.paid, 0), due = st.reduce((s, x) => s + x.due, 0);
   const nDue = st.filter(x => x.cls === "due" || x.cls === "part").length;
@@ -430,7 +431,7 @@ function renderBooking() {
     const past = b.eventDate < today, ps = bkState(b);
     html += `<div class="item bk-${ps.cls}${past ? " past" : ""}"${isAdmin() ? ` data-bk="${b.id}" style="cursor:pointer"` : ""}><div class="sn">${bnd(b.seq)}</div>
       <div><div class="t">${fmtDate(b.eventDate)} · ${esc(b.occasion || "অনুষ্ঠান")}</div>
-        <div class="s"><b>${esc(b.name)}</b>${b.mobile ? " · " + esc(b.mobile) : ""}${b.address ? " · " + esc(b.address) : ""}</div>
+        <div class="s"><b>${esc(b.name)}</b>${bkMobs(b) ? " · " + esc(bkMobs(b)) : ""}${b.address ? " · " + esc(b.address) : ""}</div>
         <div class="s">${esc([b.kusti ? "কুষ্টি: " + b.kusti : "", b.gotra ? "গোত্র: " + b.gotra : "", b.people ? "লোকসংখ্যা: " + bnd(b.people) : ""].filter(Boolean).join(" · "))}</div>
         ${b.items ? `<div class="s">আইটেম: ${esc(b.items)}</div>` : ""}
         <div class="s">বুকিং: ${fmtDate(b.bookingDate)}${D.names[b.by] && isAdmin() ? " · " + esc(D.names[b.by]) : ""}</div>
@@ -488,6 +489,9 @@ function bookingForm(id) {
     <label>আয়োজন কর্তার নাম<input id="bkN" value="${v("name")}" required></label>
     <label>ঠিকানা<input id="bkA" value="${v("address")}"></label>
     <label>মোবাইল নং<input id="bkM" type="tel" inputmode="numeric" maxlength="14" placeholder="01XXXXXXXXX" value="${v("mobile")}"></label>
+    <label id="bkM2w"${x && x.mobile2 ? "" : " hidden"}>মোবাইল নং ২<input id="bkM2" type="tel" inputmode="numeric" maxlength="14" placeholder="01XXXXXXXXX" value="${v("mobile2")}"></label>
+    <label id="bkM3w"${x && x.mobile3 ? "" : " hidden"}>মোবাইল নং ৩<input id="bkM3" type="tel" inputmode="numeric" maxlength="14" placeholder="01XXXXXXXXX" value="${v("mobile3")}"></label>
+    <button class="btn ghost small" type="button" id="bkMAdd"${x && x.mobile3 ? " hidden" : ""} style="justify-self:start">+ আরেকটা মোবাইল নম্বর</button>
     <div class="row2"><label>কুষ্টির নাম<input id="bkK" value="${v("kusti")}"></label><label>গোত্র<input id="bkG" value="${v("gotra")}"></label></div>
     <label>উপলক্ষ<input id="bkO" value="${v("occasion")}" placeholder="যেমন: অন্নপ্রাশন, শ্রাদ্ধ, বিবাহ, নামকীর্তন"></label>
     <label>লোকসংখ্যা<input id="bkL" inputmode="numeric" value="${x && x.people ? esc(x.people) : ""}"></label>
@@ -500,12 +504,17 @@ function bookingForm(id) {
     ${x && (x.payments || []).length ? `<p class="note">বাতিল করলেও জমা টাকা আয়ের হিসাবে থেকে যাবে। টাকা ফেরত দিলে দৈনিক খরচে লিখুন।</p>` : ""}</form>`, b => {
     const g = i => b.querySelector("#" + i).value;
     const hasPay = !!b.querySelector("#pyNow");
+    b.querySelector("#bkMAdd").onclick = ev => {
+      const w = ["#bkM2w", "#bkM3w"].map(q => b.querySelector(q)).find(el => el.hidden);
+      if (w) { w.hidden = false; w.querySelector("input").focus(); }
+      if (!b.querySelector("#bkM3w").hidden) ev.currentTarget.hidden = true;
+    };
     if (hasPay) wirePay(b, () => Math.max(0, (Number(toEn(g("bkP"))) || 0) - (x ? bkPaid(x) : 0)));
     const same = () => { const d = g("bkE"), n = (BK || []).filter(o => o.eventDate === d && o.id !== id); const el = b.querySelector("#bkSame");
       el.hidden = !d || !n.length; el.textContent = n.length ? `এই তারিখে আগে থেকেই ${bnd(n.length)}টি বুকিং আছে: ${n.map(o => o.name + (o.occasion ? " (" + o.occasion + ")" : "")).join(", ")}` : ""; };
     b.querySelector("#bkE").addEventListener("input", same); same();
     b.querySelector("#bkForm").onsubmit = ev => { ev.preventDefault(); guard(ev.submitter, async () => {
-      const j = await api("booking_save", {id: id || "", bookingDate: g("bkB"), eventDate: g("bkE"), name: g("bkN"), address: g("bkA"), mobile: toEn(g("bkM")),
+      const j = await api("booking_save", {id: id || "", bookingDate: g("bkB"), eventDate: g("bkE"), name: g("bkN"), address: g("bkA"), mobile: toEn(g("bkM")), mobile2: toEn(g("bkM2")), mobile3: toEn(g("bkM3")),
         kusti: g("bkK"), gotra: g("bkG"), occasion: g("bkO"), amount: toEn(g("bkP")), people: toEn(g("bkL")), items: g("bkI"),
         pay: hasPay ? toEn(g("pyNow")) : "", mode: hasPay ? g("pyMode") : "", settled: hasPay ? b.querySelector("#pySettle").checked : !!(x && x.settled)});
       BK = j.bookings; bkYear = yearOf(j.booking.eventDate); closeSheet(); const s2 = bkState(j.booking);
@@ -525,7 +534,7 @@ $("bkPrint").onclick = () => {
     <h2>অনুষ্ঠান বহিঃ ${bnd(y)} সাল</h2><p>মোট ${bnd(rows.length)}টি বুকিং</p>
     <table><thead><tr><th>ক্রম</th><th>অনুষ্ঠানের তারিখ</th><th>উপলক্ষ</th><th>আয়োজন কর্তা ও ঠিকানা</th><th>মোবাইল</th><th>কুষ্টি / গোত্র</th><th class="n">লোক</th><th>আইটেম</th><th class="n">প্রণামী</th><th class="n">জমা</th><th class="n">বাকি</th><th>বুকিং তারিখ</th></tr></thead><tbody>
     ${rows.map(b => `<tr><td>${bnd(b.seq)}</td><td>${fmtDate(b.eventDate)}</td><td>${esc(b.occasion)}</td><td><b>${esc(b.name)}</b>${b.address ? "<br><small>" + esc(b.address) + "</small>" : ""}</td>
-      <td>${esc(b.mobile || "")}</td><td>${esc(b.kusti || "")}${b.gotra ? "<br><small>" + esc(b.gotra) + "</small>" : ""}</td><td class="n">${b.people ? bnd(b.people) : ""}</td><td><small>${esc(b.items || "")}</small></td>
+      <td>${esc(bkMobs(b)).replace(/, /g, "<br>")}</td><td>${esc(b.kusti || "")}${b.gotra ? "<br><small>" + esc(b.gotra) + "</small>" : ""}</td><td class="n">${b.people ? bnd(b.people) : ""}</td><td><small>${esc(b.items || "")}</small></td>
       <td class="n">${b.amount ? tk(b.amount) : ""}</td><td class="n">${bkPaid(b) ? tk(bkPaid(b)) : ""}</td><td class="n">${(s => s.cls === "ok" ? "পরিশোধিত" : s.due ? tk(s.due) : "")(bkState(b))}</td><td>${fmtDate(b.bookingDate)}</td></tr>`).join("") || `<tr><td colspan="12">কোনো বুকিং নেই</td></tr>`}
     ${isAdmin() && rows.length ? `<tr class="tot"><td colspan="8"><b>মোট</b></td><td class="n"><b>${tk(tot)}</b></td><td class="n"><b>${tk(rows.reduce((s, b) => s + bkPaid(b), 0))}</b></td><td class="n"><b>${tk(rows.reduce((s, b) => s + bkState(b).due, 0))}</b></td><td></td></tr>` : ""}</tbody></table>
     <p class="pfoot">প্রিন্টের সময়: ${fmtDate(D.today)} ${new Date().toTimeString().slice(0, 5)}</p></div>`, `অনুষ্ঠান-বহি_${y}`, {landscape: true});

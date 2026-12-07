@@ -1171,10 +1171,17 @@ case 'booking_save': {
     if (!valid_date($ev)) fail('অনুষ্ঠানের তারিখ দিন।');
     if ($bk === '') $bk = date('Y-m-d'); elseif (!valid_date($bk)) fail('বুকিং তারিখ ঠিক নেই।');
     $name = str_in($IN, 'name', 100); if ($name === '') fail('আয়োজন কর্তার নাম লিখুন।');
-    $mobRaw = str_in($IN, 'mobile', 20); $mobile = norm_mobile($mobRaw);
-    if ($mobRaw !== '' && $mobile === '') fail('মোবাইল নম্বর ঠিক নেই। ১১ অঙ্কের নম্বর দিন (01XXXXXXXXX)।');
+    /* up to three numbers; the first is the one SMS receipts go to */
+    $mobs = [];
+    foreach (['mobile', 'mobile2', 'mobile3'] as $i => $k) {
+        $raw = str_in($IN, $k, 20); if ($raw === '') continue;
+        $m = norm_mobile($raw);
+        if ($m === '') fail(bn_digits((string)($i + 1)) . ' নম্বর মোবাইল ঠিক নেই। ১১ অঙ্কের নম্বর দিন (01XXXXXXXXX)।');
+        if (!in_array($m, $mobs, true)) $mobs[] = $m;
+    }
+    $mobile = $mobs[0] ?? '';
     $people = (int)strtr(str_in($IN, 'people', 8), ['০'=>'0','১'=>'1','২'=>'2','৩'=>'3','৪'=>'4','৫'=>'5','৬'=>'6','৭'=>'7','৮'=>'8','৯'=>'9']);
-    $f = ['bookingDate' => $bk, 'eventDate' => $ev, 'name' => $name, 'address' => str_in($IN, 'address', 200), 'mobile' => $mobile,
+    $f = ['bookingDate' => $bk, 'eventDate' => $ev, 'name' => $name, 'address' => str_in($IN, 'address', 200), 'mobile' => $mobile, 'mobile2' => $mobs[1] ?? '', 'mobile3' => $mobs[2] ?? '',
         'kusti' => str_in($IN, 'kusti', 100), 'gotra' => str_in($IN, 'gotra', 60), 'occasion' => str_in($IN, 'occasion', 120),
         'amount' => amount_in($IN, 'amount', false), 'people' => max(0, $people), 'items' => str_in($IN, 'items', 600), 'settled' => !empty($IN['settled'])];
     [$pay, $payDate, $mode] = booking_pay_input($IN, $u);
